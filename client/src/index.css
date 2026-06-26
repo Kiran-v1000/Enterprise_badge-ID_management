@@ -1,0 +1,124 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --primary: 199 89% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 215 28% 95%;
+    --secondary-foreground: 222 47% 18%;
+    --muted: 215 25% 94%;
+    --muted-foreground: 215 16% 47%;
+    --accent: 243 75% 59%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 60% 40%;
+    --warning: 38 92% 50%;
+    --border: 215 20% 88%;
+    --input: 215 20% 90%;
+    --ring: 199 89% 48%;
+    --radius: 0.85rem;
+
+    --glass-bg: 255 255 255;
+    --glass-alpha: 0.72;
+  }
+
+  .dark {
+    --background: 222 47% 6%;
+    --foreground: 210 40% 96%;
+    --card: 222 40% 10%;
+    --card-foreground: 210 40% 96%;
+    --primary: 199 89% 52%;
+    --primary-foreground: 222 47% 8%;
+    --secondary: 217 33% 16%;
+    --secondary-foreground: 210 40% 92%;
+    --muted: 217 33% 15%;
+    --muted-foreground: 215 20% 62%;
+    --accent: 243 75% 66%;
+    --accent-foreground: 222 47% 8%;
+    --destructive: 0 72% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 56% 46%;
+    --warning: 38 92% 56%;
+    --border: 217 33% 20%;
+    --input: 217 33% 22%;
+    --ring: 199 89% 52%;
+
+    --glass-bg: 17 24 39;
+    --glass-alpha: 0.55;
+  }
+
+  * {
+    @apply border-border;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* App ambient background — soft aurora gradients */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(60rem 40rem at 110% -10%, hsl(var(--primary) / 0.14), transparent 60%),
+      radial-gradient(50rem 35rem at -10% 110%, hsl(var(--accent) / 0.12), transparent 55%);
+    pointer-events: none;
+  }
+}
+
+@layer components {
+  /* Frosted glass panel */
+  .glass {
+    background: rgb(var(--glass-bg) / var(--glass-alpha));
+    @apply backdrop-blur-xl border border-white/10 shadow-card;
+  }
+  .glass-strong {
+    background: rgb(var(--glass-bg) / 0.85);
+    @apply backdrop-blur-2xl border border-white/10 shadow-card;
+  }
+
+  .card-surface {
+    @apply rounded-xl bg-card text-card-foreground border border-border shadow-card;
+  }
+
+  /* Shimmer skeleton */
+  .skeleton {
+    @apply relative overflow-hidden rounded-md bg-muted/60;
+  }
+  .skeleton::after {
+    content: '';
+    @apply absolute inset-0 -translate-x-full animate-shimmer;
+    background: linear-gradient(90deg, transparent, hsl(var(--foreground) / 0.06), transparent);
+  }
+
+  .gradient-text {
+    @apply bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent;
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-border;
+  }
+}

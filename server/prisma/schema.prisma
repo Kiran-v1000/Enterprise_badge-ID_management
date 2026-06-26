@@ -1,0 +1,431 @@
+// EBIMS — Enterprise Badge & Identity Management System
+// Prisma schema. Covers the full enterprise data model; the vertical-slice modules
+// (Auth/RBAC, Employees, Badges, Dashboard) are fully wired, the rest are modelled
+// so their service/controller layers can be added without schema churn.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Enums
+// ─────────────────────────────────────────────────────────────
+enum BadgeType {
+  EMPLOYEE
+  CONTRACTOR
+  VISITOR
+  TEMPORARY
+}
+
+enum BadgeStatus {
+  ACTIVE
+  EXPIRED
+  LOST
+  STOLEN
+  DEACTIVATED
+  PENDING
+  REVOKED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACTOR
+  INTERN
+  CONSULTANT
+}
+
+enum RequestStatus {
+  DRAFT
+  PENDING_MANAGER
+  PENDING_SECURITY
+  PENDING_HR
+  APPROVED
+  REJECTED
+  PRINTED
+  CANCELLED
+}
+
+enum RequestType {
+  NEW
+  RENEW
+  REISSUE
+  REPLACE
+}
+
+enum AccessResult {
+  GRANTED
+  DENIED
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+  APPROVAL
+}
+
+enum VisitStatus {
+  SCHEDULED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+
+// ─────────────────────────────────────────────────────────────
+// Identity & Access (RBAC)
+// ─────────────────────────────────────────────────────────────
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  avatarUrl    String?
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+
+  roleId String
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  // optional link to an employee record
+  employee Employee?
+
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+  badgeRequests BadgeRequest[] @relation("RequestedBy")
+  approvals     ApprovalStep[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([roleId])
+  @@index([deletedAt])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique // ADMIN, SECURITY, HR, MANAGER, RECEPTION, EMPLOYEE
+  label       String
+  description String?
+  isSystem    Boolean  @default(false)
+
+  users       User[]
+  permissions RolePermission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Permission {
+  id          String  @id @default(cuid())
+  key         String  @unique // e.g. "badge:create", "employee:read"
+  description String?
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  userAgent String?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Org structure (multi-branch / multi-company ready)
+// ─────────────────────────────────────────────────────────────
+model Company {
+  id        String     @id @default(cuid())
+  name      String
+  code      String     @unique
+  buildings Building[]
+  employees Employee[]
+  createdAt DateTime   @default(now())
+}
+
+model Department {
+  id        String     @id @default(cuid())
+  name      String
+  code      String     @unique
+  employees Employee[]
+  createdAt DateTime   @default(now())
+}
+
+model Building {
+  id        String     @id @default(cuid())
+  name      String
+  code      String     @unique
+  address   String?
+  companyId String?
+  company   Company?   @relation(fields: [companyId], references: [id])
+  locations Location[]
+  createdAt DateTime   @default(now())
+}
+
+model Location {
+  id         String   @id @default(cuid())
+  name       String
+  floor      String?
+  zone       String?
+  isRestricted Boolean @default(false)
+  buildingId String
+  building   Building @relation(fields: [buildingId], references: [id])
+  accessLogs AccessLog[]
+  createdAt  DateTime @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────
+// People
+// ─────────────────────────────────────────────────────────────
+model Employee {
+  id             String         @id @default(cuid())
+  employeeCode   String         @unique
+  firstName      String
+  lastName       String
+  email          String         @unique
+  phone          String?
+  jobTitle       String?
+  employmentType EmploymentType @default(FULL_TIME)
+  photoUrl       String?
+  isActive       Boolean        @default(true)
+
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id])
+  companyId    String?
+  company      Company?    @relation(fields: [companyId], references: [id])
+
+  // optional system-user link
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id])
+
+  badges        Badge[]
+  badgeRequests BadgeRequest[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([departmentId])
+  @@index([deletedAt])
+}
+
+model Contractor {
+  id           String    @id @default(cuid())
+  contractorCode String  @unique
+  firstName    String
+  lastName     String
+  email        String?
+  phone        String?
+  vendorName   String
+  contractStart DateTime
+  contractEnd   DateTime
+  isActive     Boolean   @default(true)
+  badges       Badge[]
+  createdAt    DateTime  @default(now())
+  deletedAt    DateTime?
+}
+
+model Visitor {
+  id          String      @id @default(cuid())
+  firstName   String
+  lastName    String
+  email       String?
+  phone       String?
+  company     String?
+  photoUrl    String?
+  hostName    String?
+  purpose     String?
+  status      VisitStatus @default(SCHEDULED)
+  scheduledAt DateTime?
+  checkedInAt DateTime?
+  checkedOutAt DateTime?
+  badges      Badge[]
+  createdAt   DateTime    @default(now())
+}
+
+// ─────────────────────────────────────────────────────────────
+// Badges
+// ─────────────────────────────────────────────────────────────
+model Badge {
+  id           String      @id @default(cuid())
+  badgeNumber  String      @unique
+  type         BadgeType
+  status       BadgeStatus @default(ACTIVE)
+  qrPayload    String      @unique // signed identity payload encoded into the QR
+  barcodeValue String?
+  issueDate    DateTime    @default(now())
+  expiryDate   DateTime
+  reissueCount Int         @default(0)
+
+  employeeId   String?
+  employee     Employee?   @relation(fields: [employeeId], references: [id])
+  contractorId String?
+  contractor   Contractor? @relation(fields: [contractorId], references: [id])
+  visitorId    String?
+  visitor      Visitor?    @relation(fields: [visitorId], references: [id])
+
+  templateId String?
+  template   BadgeTemplate? @relation(fields: [templateId], references: [id])
+
+  history    BadgeHistory[]
+  accessLogs AccessLog[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([status])
+  @@index([type])
+  @@index([employeeId])
+  @@index([deletedAt])
+}
+
+model BadgeTemplate {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  // JSON describing layout: colours, fields, logo, orientation, etc.
+  layout      Json
+  isDefault   Boolean @default(false)
+  badges      Badge[]
+  createdAt   DateTime @default(now())
+}
+
+model BadgeHistory {
+  id        String   @id @default(cuid())
+  badgeId   String
+  badge     Badge    @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  action    String   // ISSUED, RENEWED, DEACTIVATED, LOST, REISSUED, PRINTED ...
+  fromStatus BadgeStatus?
+  toStatus   BadgeStatus?
+  notes     String?
+  actorId   String?
+  createdAt DateTime @default(now())
+
+  @@index([badgeId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Approval workflow
+// ─────────────────────────────────────────────────────────────
+model BadgeRequest {
+  id          String        @id @default(cuid())
+  reference   String        @unique
+  type        RequestType   @default(NEW)
+  status      RequestStatus @default(PENDING_MANAGER)
+  badgeType   BadgeType     @default(EMPLOYEE)
+  justification String?
+
+  employeeId String?
+  employee   Employee? @relation(fields: [employeeId], references: [id])
+
+  requestedById String
+  requestedBy   User   @relation("RequestedBy", fields: [requestedById], references: [id])
+
+  steps ApprovalStep[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+}
+
+model ApprovalStep {
+  id        String        @id @default(cuid())
+  requestId String
+  request   BadgeRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  stage     RequestStatus // which gate this step represents
+  approverId String?
+  approver   User?        @relation(fields: [approverId], references: [id])
+  decision  String?       // APPROVED / REJECTED
+  comment   String?
+  decidedAt DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([requestId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Security & audit
+// ─────────────────────────────────────────────────────────────
+model AccessLog {
+  id         String       @id @default(cuid())
+  badgeId    String?
+  badge      Badge?       @relation(fields: [badgeId], references: [id])
+  locationId String?
+  location   Location?    @relation(fields: [locationId], references: [id])
+  result     AccessResult
+  reason     String?
+  scannedAt  DateTime     @default(now())
+
+  @@index([badgeId])
+  @@index([scannedAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id])
+  action    String   // e.g. "badge.create"
+  entity    String   // e.g. "Badge"
+  entityId  String?
+  metadata  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([actorId])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType @default(INFO)
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, isRead])
+}
+
+model FileAsset {
+  id         String   @id @default(cuid())
+  key        String   @unique // S3 key
+  url        String
+  mimeType   String
+  sizeBytes  Int
+  entity     String?  // e.g. "Employee", "BadgeTemplate"
+  entityId   String?
+  uploadedBy String?
+  createdAt  DateTime @default(now())
+}
